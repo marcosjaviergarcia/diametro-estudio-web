@@ -16,14 +16,15 @@ export function mountView(canvas,overlay,onUnavailable) {
   const uniforms=Object.fromEntries(['center','scale','span','yaw','pitch','line'].map(k=>[k,gl.getUniformLocation(program,k)]));
   const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
   for(const [i,name] of ['position','normal','color'].entries()){const at=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(at);gl.vertexAttribPointer(at,3,gl.FLOAT,false,36,i*12);}
-  let data,selected=0,isolated=false,references=false,yaw=-.5,pitch=.5,drag,frame,vertices=[],lines=[],center=[0,0,0],span=1;
+  let data,selected=0,isolated=false,references=false,adapters=false,yaw=-.5,pitch=.5,drag,frame,vertices=[],lines=[],center=[0,0,0],span=1;
   const build=()=>{
     vertices=[];lines=[];if(!data)return;
-    const selectedPieces=isolated?[data.pieces[selected]]:data.pieces;
+    const all=[...data.pieces,...data.adapters];
+    const selectedPieces=isolated?[all[selected]]:[...data.pieces,...(adapters?data.adapters:[])];
     const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
     const push=(arr,p,n,c)=>{arr.push(...p,...n,...c);p.forEach((v,k)=>{lo[k]=Math.min(lo[k],v);hi[k]=Math.max(hi[k],v);});};
     for(const piece of selectedPieces){
-      const count=96,col=piece.id===selected+1?[1,.43,.16]:[.52,.65,.7];
+      const count=96,col=piece===[...data.pieces,...data.adapters][selected]?[1,.43,.16]:(typeof piece.id==='string'?[.65,.72,.53]:[.52,.65,.7]);
       const normal=t=>piece.q.map((v,k)=>v*Math.cos(t)+(k===1?Math.sin(t):0));
       for(let i=0;i<count;i++){
         const a=i*Math.PI*2/count,b=(i+1)*Math.PI*2/count,ba=bounds(piece,a),bb=bounds(piece,b);
@@ -31,6 +32,10 @@ export function mountView(canvas,overlay,onUnavailable) {
         for(const j of [0,1,2,0,2,3])push(vertices,p[j],normal(j===0||j===3?a:b),col);
         for(const [j,k] of [[0,1],[3,2]]){push(lines,p[j],[0,0,0],[.22,.25,.26]);push(lines,p[k],[0,0,0],[.22,.25,.26]);}
       }
+    }
+    if(references){
+      const p=[...data.pieces,...data.adapters][selected];
+      for(const z of [0,p.length])for(let i=0;i<96;i+=2)for(const theta of [i*2*Math.PI/96,(i+1)*2*Math.PI/96])push(lines,point(p,theta,z),[0,0,0],[.2,.45,.55]);
     }
     if(references&&!isolated)for(let i=0;i<128;i++)for(const a of [i*data.alpha/128,(i+1)*data.alpha/128])push(lines,[data.radius*(1-Math.cos(a)),0,data.radius*Math.sin(a)],[0,0,0],[.45,.45,.43]);
     center=lo.map((v,k)=>(v+hi[k])/2);span=Math.max(1,Math.hypot(...lo.map((v,k)=>hi[k]-v)));
@@ -43,8 +48,12 @@ export function mountView(canvas,overlay,onUnavailable) {
     const scale=Math.max(1,Math.min(w-65,h-65))/span;
     gl.uniform3fv(uniforms.center,center);gl.uniform2f(uniforms.scale,2*scale/w,2*scale/h);gl.uniform1f(uniforms.span,span);gl.uniform1f(uniforms.yaw,yaw);gl.uniform1f(uniforms.pitch,pitch);
     gl.uniform1f(uniforms.line,0);gl.drawArrays(gl.TRIANGLES,0,vertices.length/9);gl.uniform1f(uniforms.line,1);gl.drawArrays(gl.LINES,vertices.length/9,lines.length/9);
+    if(data.mode==='mouths'){
+      ctx.fillStyle='#242423';ctx.font='12px Arial';ctx.textAlign='center';
+      ctx.fillText(`${data.pieces.length} gajos iguales · ${data.mouthAngle}° entre bocas`,w/2,h-10);
+    }
     if(!references)return;
-    const piece=data.pieces[selected],labels=[];
+    const piece=[...data.pieces,...data.adapters][selected],labels=[];
     for(let i=0;i<4;i++){
       const theta=i*Math.PI/2,z=bounds(piece,theta)[piece.last?0:1],p=point(piece,theta,z).map((v,k)=>v-center[k]);
       const u=p[0]*Math.cos(yaw)+p[1]*Math.sin(yaw),d=-p[0]*Math.sin(yaw)+p[1]*Math.cos(yaw);
@@ -70,5 +79,5 @@ export function mountView(canvas,overlay,onUnavailable) {
   canvas.addEventListener('keydown',e=>{if(!e.key.startsWith('Arrow'))return;e.preventDefault();yaw+=e.key==='ArrowLeft'?-.15:e.key==='ArrowRight'?.15:0;pitch=Math.max(-1.45,Math.min(1.45,pitch+(e.key==='ArrowUp'?-.15:e.key==='ArrowDown'?.15:0)));schedule();});
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();onUnavailable();});
   new ResizeObserver(schedule).observe(canvas);
-  return {update(result,index=0,solo=false){data=result;selected=index;isolated=solo;build();schedule();},setReferences(value){references=value;build();schedule();},reset(){yaw=-.5;pitch=.5;schedule();}};
+  return {update(result,index=0,solo=false){data=result;selected=index;isolated=solo;build();schedule();},setAdapters(value){adapters=value;build();schedule();},setReferences(value){references=value;build();schedule();},profile(){yaw=0;pitch=0;schedule();},reset(){yaw=-.5;pitch=.5;schedule();}};
 }
